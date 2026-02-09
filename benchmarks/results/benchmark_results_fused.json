@@ -1,0 +1,72 @@
+{
+  "metadata": {
+    "configuration": "full_rust_fused",
+    "description": "All four types in Rust: Cell, CellRef, Store, Register",
+    "comparison_note": "Pure Python baseline: N=100 median 6.456s (with fixed stdlib)",
+    "timestamp": "2026-02-09"
+  },
+  "N=100": {
+    "rust_fused": {
+      "insert_median": 0.165,
+      "lookup_median": 0.064,
+      "remove_half_median": 6.516,
+      "has_check_median": 0.06,
+      "validate_median": 0.02,
+      "total_median": 6.829,
+      "cv_percent": 1.4
+    },
+    "pure_python": {
+      "insert_median": 0.15,
+      "lookup_median": 0.055,
+      "remove_half_median": 6.177,
+      "has_check_median": 0.053,
+      "validate_median": 0.017,
+      "total_median": 6.456,
+      "cv_percent": 1.3
+    },
+    "difference_percent": {
+      "insert": 10.2,
+      "lookup": 15.0,
+      "remove_half": 5.5,
+      "has_check": 12.4,
+      "validate": 16.7,
+      "total": 5.8
+    }
+  },
+  "profiling_N=100": {
+    "pure_python": {
+      "function_calls": 61191210,
+      "profile_time_s": 34.4,
+      "wall_time_s": 6.41,
+      "top_hotspots": [
+        "execute: 3.669s (10.7%)",
+        "_get_or_create_cell: 3.123s (9.1%)",
+        "exec_fn: 2.825s (8.2%)",
+        "_get_cell: 2.403s (7.0%)",
+        "len: 2.352s (6.8%)",
+        "isinstance: 1.820s (5.3%)",
+        "_resolve_register_root: 1.778s (5.2%)"
+      ]
+    },
+    "rust_fused": {
+      "function_calls": 27663058,
+      "profile_time_s": 19.5,
+      "wall_time_s": 6.89,
+      "top_hotspots": [
+        "execute: 3.143s (16.1%)",
+        "exec_fn: 2.692s (13.8%)",
+        "Register.write_value: 2.572s (13.2%)",
+        "store_fn: 1.425s (7.3%)",
+        "Register.read_value: 1.201s (6.2%)",
+        "Store.read_value: 1.033s (5.3%)"
+      ],
+      "note": "Eliminated 33M function calls vs Python, but Rust method boundary crossings are individually more expensive"
+    }
+  },
+  "original_baseline": {
+    "note": "Original baseline had buggy dict.remove that did not rebuild tree correctly",
+    "N=100_total_s": 0.505,
+    "N=500_total_s": 7.9,
+    "N=1000_total_s": 29.8
+  }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "soma_rust"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "soma_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["extension-module", "py-clone"] }

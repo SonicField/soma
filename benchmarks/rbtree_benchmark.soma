@@ -1,0 +1,195 @@
+) ============================================================================
+) Red-Black Tree Benchmark
+) Exercises the SOMA VM via the dictionary (red-black tree) implementation
+) in the standard library.
+)
+) This file defines reusable benchmark helper functions. The Python benchmark
+) runner generates stage-specific code that calls these helpers with varying N.
+)
+) Note: Loop bodies and conditions in >while are executed as separate blocks,
+) so shared state must live in the Store (global namespace), not the Register.
+) We use bench.s.* as scratch space for loop variables.
+) ============================================================================
+
+) ==================== RB Tree Validation ====================
+
+) bench.is_black: Check if node is black (Nil counts as black)
+{
+  !_.node
+  _.
+  _.node >isNil
+  { !_. True }
+  { !_. _.node.color >not }
+  >choose >^
+} !bench.is_black
+
+) bench.check_no_red_red: Recursive check that no red node has a red child
+{
+  !_.node
+  _.
+  _.node >isNil
+  {
+    !_.
+    True
+  }
+  {
+    !_.
+    _.node >bench.is_black >not !_.is_red
+    _.node.left >bench.is_black >not !_.left_red
+    _.node.right >bench.is_black >not !_.right_red
+    _.is_red _.left_red >and !_.left_violation
+    _.is_red _.right_red >and !_.right_violation
+    _.left_violation _.right_violation >or !_.has_violation
+    _.
+    _.has_violation
+    {
+      !_.
+      False
+    }
+    {
+      !_.
+      _.node.left >bench.check_no_red_red
+      _.node.right >bench.check_no_red_red
+      >and
+    }
+    >choose >^
+  }
+  >choose >^
+} !bench.check_no_red_red
+
+) bench.black_height: Count black nodes on path to leftmost leaf
+{
+  !_.node
+  _.
+  _.node >isNil
+  {
+    !_.
+    1
+  }
+  {
+    !_.
+    _.node.left >bench.black_height !_.left_h
+    _.node >bench.is_black !_.is_blk
+    _.
+    _.is_blk
+    { !_. _.left_h 1 >+ }
+    { !_. _.left_h }
+    >choose >^
+  }
+  >choose >^
+} !bench.black_height
+
+) bench.check_black_height: Verify all paths have same black height
+{
+  !_.node
+  _.
+  _.node >isNil
+  {
+    !_.
+    True
+  }
+  {
+    !_.
+    _.node.left >bench.black_height !_.left_h
+    _.node.right >bench.black_height !_.right_h
+    _.left_h _.right_h >== !_.heights_match
+    _.
+    _.heights_match
+    {
+      !_.
+      _.node.left >bench.check_black_height
+      _.node.right >bench.check_black_height
+      >and
+    }
+    {
+      !_.
+      False
+    }
+    >choose >^
+  }
+  >choose >^
+} !bench.check_black_height
+
+) bench.validate: Full validation of RB tree invariants
+{
+  !_.root
+  _.
+  _.root >isNil
+  {
+    !_.
+    True
+  }
+  {
+    !_.
+    _.root >bench.is_black !_.root_black
+    _.root >bench.check_no_red_red !_.no_red_red
+    _.root >bench.check_black_height !_.black_height_ok
+    _.root_black _.no_red_red >and _.black_height_ok >and
+  }
+  >choose >^
+} !bench.validate
+
+) ==================== Benchmark Stages ====================
+) These are called by the Python runner with appropriate N.
+) Loop state uses Store paths (bench.s.*) because >while executes
+) condition/body blocks in separate Register contexts.
+
+) bench.insert_n: Insert keys 0..N-1 into empty dict
+) AL: [N, ...] -> [dict, ...]
+{
+  !bench.s.n
+  >dict.new !bench.s.dict
+  0 !bench.s.i
+  { bench.s.i bench.s.n >< }
+  {
+    bench.s.i bench.s.i bench.s.dict >dict.put !bench.s.dict
+    bench.s.i 1 >+ !bench.s.i
+  }
+  >while
+  bench.s.dict
+} !bench.insert_n
+
+) bench.lookup_all: Look up keys 0..N-1 in dict
+) AL: [N, dict, ...] -> [dict, ...]
+{
+  !bench.s.dict !bench.s.n
+  0 !bench.s.i
+  { bench.s.i bench.s.n >< }
+  {
+    bench.s.i bench.s.dict >dict.get >drop
+    bench.s.i 1 >+ !bench.s.i
+  }
+  >while
+  bench.s.dict
+} !bench.lookup_all
+
+) bench.remove_half: Remove even-numbered keys 0,2,4,...
+) AL: [N, dict, ...] -> [dict, ...]
+{
+  !bench.s.dict !bench.s.n
+  0 !bench.s.i
+  { bench.s.i bench.s.n >< }
+  {
+    bench.s.i 2 >% 0 >==
+    { bench.s.i bench.s.dict >dict.remove !bench.s.dict }
+    {}
+    >choose >^
+    bench.s.i 1 >+ !bench.s.i
+  }
+  >while
+  bench.s.dict
+} !bench.remove_half
+
+) bench.has_check: Check dict.has for keys 0..N-1
+) AL: [N, dict, ...] -> [dict, ...]
+{
+  !bench.s.dict !bench.s.n
+  0 !bench.s.i
+  { bench.s.i bench.s.n >< }
+  {
+    bench.s.i bench.s.dict >dict.has >drop
+    bench.s.i 1 >+ !bench.s.i
+  }
+  >while
+  bench.s.dict
+} !bench.has_check

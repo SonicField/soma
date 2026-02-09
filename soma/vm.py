@@ -246,6 +246,30 @@ class Cell:
         self.children = {}
 
 
+# ==================== Rust Acceleration ====================
+# Conditionally import Rust implementations of Cell, CellRef, Store, Register.
+# If soma_rust is available, Cell and CellRef are replaced immediately.
+# Store and Register are replaced after the Python definitions below,
+# because the Rust Store needs _populate_builtins from Python scope.
+# Set SOMA_NO_RUST=1 to force pure Python (for benchmarking).
+import os as _os
+if _os.environ.get('SOMA_NO_RUST'):
+    _USE_RUST = False
+else:
+    try:
+        from soma_rust import (
+            Cell as _RustCell,
+            CellRef as _RustCellRef,
+            Store as _RustStore,
+            Register as _RustRegister,
+        )
+        Cell = _RustCell
+        CellRef = _RustCellRef
+        _USE_RUST = True
+    except ImportError:
+        _USE_RUST = False
+
+
 class Store:
     """
     Global hierarchical Cell graph.
@@ -800,6 +824,23 @@ class Register:
         final_component = components[-1]
         if final_component in current:
             del current[final_component]
+
+
+# ==================== Rust Store/Register Activation ====================
+# Replace Python Store/Register with Rust-backed versions.
+# Rust Store has #[pyclass(subclass)] so BareStore(Store) still works in tests.
+if _USE_RUST:
+    _PythonStore = Store
+
+    class Store(_RustStore):
+        """Global hierarchical Cell graph (Rust-backed)."""
+
+        def __init__(self):
+            """Initialise Store and populate builtins."""
+            super().__init__()
+            self._populate_builtins()
+
+    Register = _RustRegister
 
 
 # ==================== RunNode and Compilation ====================
