@@ -1,0 +1,96 @@
+(python) >use (markdown) >use
+>md.start
+
+(C Lexer/Parser Implementation) >md.h1
+
+(SOMA's lexer and parser have been reimplemented as a native C extension module
+for improved performance. The system automatically selects the C backend when
+available and falls back to the pure Python implementation otherwise.) >md.p
+
+(Overview) >md.h2
+
+(The ) (soma_c) >md.c ( module provides a complete reimplementation of SOMA's
+lexer and parser in C, exposed as a Python extension module. This allows SOMA
+programs to parse significantly faster while maintaining full compatibility
+with the original Python implementation.) >md.t >md.p
+
+(Architecture) >md.h2
+
+(SOMA supports two parallel implementations:) >md.p
+
+(Backend) (Language) (Source Files)
+>md.table.header
+(C Extension) (C) (soma_c/*.c)
+>md.table.row
+(Fallback) (Python) (soma/lexer.py, soma/parser.py)
+>md.table.row
+>md.table
+
+(The C implementation consists of:) >md.p
+
+(lexer.c) >md.c ( - Tokenization of SOMA source code) >md.uli
+(parser.c) >md.c ( - Recursive descent parser producing AST dictionaries) >md.uli
+(token.c) >md.c ( / ) (token_kind.c) >md.c ( - Token type definitions) >md.uli
+(module.c) >md.c ( - Python C API bindings) >md.uli
+>md.ul
+
+(Automatic Backend Selection) >md.h2
+
+(The ) (soma/__init__.py) >md.c ( module handles backend selection transparently:) >md.t >md.p
+
+(try:
+    from soma_c import lex, parse, LexError, ParseError
+    _BACKEND = "C"
+except ImportError:
+    from soma.lexer import lex, Token, TokenKind, LexError
+    from soma.parser import parse, ParseError
+    _BACKEND = "Python") (python) >md.code
+
+(When the C extension is available, it is preferred. If import fails (e.g., the
+extension was not built\29\, the pure Python fallback is used seamlessly.) >md.p
+
+(API Reference) >md.h2
+
+(Both backends expose an identical API:) >md.p
+
+(Function) (Description)
+>md.table.header
+(lex(source\29\) (Tokenize source string into list of Token objects)
+>md.table.row
+(parse(source\29\) (Parse source string into AST dictionary)
+>md.table.row
+(get_backend(\29\) (Return active backend: "C" or "Python")
+>md.table.row
+>md.table
+
+(Exceptions) >md.h3
+
+(LexError) >md.c ( - Raised when tokenization fails) >md.uli
+(ParseError) >md.c ( - Raised when parsing fails) >md.uli
+>md.ul
+
+(Building the C Extension) >md.h2
+
+(To build and install the C extension:) >md.p
+
+(cd ~/local/soma
+pip install -e .) (bash) >md.code
+
+(Or to build in-place without installing:) >md.p
+
+(python setup.py build_ext --inplace) (bash) >md.code
+
+(The extension is compiled with ) (-O3) >md.c ( optimization by default.) >md.t >md.p
+
+(Verifying the Active Backend) >md.h2
+
+(To check which backend is currently in use:) >md.p
+
+(from soma import get_backend
+
+print(get_backend(\29\\29\  # Prints "C" or "Python") (python) >md.code
+
+(If you see "Python" when you expected "C", verify that the extension was built
+successfully by checking for a ) (soma_c.*.so) >md.c ( file in the project root.) >md.t >md.p
+
+(c-implementation.md) >md.render
