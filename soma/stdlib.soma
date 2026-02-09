@@ -889,7 +889,6 @@
     {
       !_.
       _.acc
-      Nil
     }
     {
       !_.
@@ -901,7 +900,6 @@
       _.node.value !_.pair.value
       _.left_acc !_.pair.next
       _.node.right _.pair. >dict.remove.#collect
-      Nil
     }
     >choose >^
   } !dict.remove.#collect
@@ -919,8 +917,8 @@
     }
     {
       !_.
-      _.list.key _.list.value _.tree >dict.put
       _.list.next
+      _.list.key _.list.value _.tree >dict.put
       dict.remove.#rebuild
     }
     >choose >^
@@ -963,7 +961,6 @@
 
   ) Main: collect all, filter out key, rebuild tree
   _.dict Nil >dict.remove.#collect
-  >chain >drop
   !_.all_pairs
 
   _.all_pairs _.key Nil >dict.remove.#filter

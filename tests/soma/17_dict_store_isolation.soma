@@ -10,9 +10,9 @@
 
 ) ==================== Nested dict.put Tests ====================
 
-) TEST: dict.put inside dict.fold works correctly
+) TEST: dict.put inside dict.fold works correctly and produces correct dict
 ) If dict.put used temp for data, the fold would corrupt it
-) EXPECT_AL: [3]
+) EXPECT_AL: [3, True, True, True, (a), (b), (c)]
 >dict.new !source
 1 (a) source >dict.put !source
 2 (b) source >dict.put !source
@@ -30,23 +30,21 @@
 
 result_dict >dict.size
 
-) TEST: Verify the built dict has correct keys
-) EXPECT_AL: [True, True, True]
+) Verify the built dict has correct keys
 10 result_dict >dict.has
 20 result_dict >dict.has
 30 result_dict >dict.has
 
-) TEST: Verify values are correct
-) EXPECT_AL: [(a), (b), (c)]
+) Verify values are correct
 10 result_dict >dict.get
 20 result_dict >dict.get
 30 result_dict >dict.get
 
 ) ==================== Deeply Nested dict.put Tests ====================
 
-) TEST: dict.put inside dict.put's update path
+) TEST: dict.put inside dict.put's update path and inner dict queries
 ) Build a dict where each value is itself a dict
-) EXPECT_AL: [2]
+) EXPECT_AL: [2, True, True]
 >dict.new !outer_dict
 
 ) Create inner dict 1 (string keys)
@@ -66,8 +64,7 @@ result_dict >dict.size
 
 outer_dict >dict.size
 
-) TEST: Can retrieve and query inner dicts
-) EXPECT_AL: [True, True]
+) Can retrieve and query inner dicts
 (first) outer_dict >dict.get !retrieved_inner1
 (x) retrieved_inner1 >dict.has
 (y) retrieved_inner1 >dict.has
@@ -98,9 +95,9 @@ outer_dict >dict.size
 
 ) ==================== dict.remove Nested Tests ====================
 
-) TEST: dict.remove inside dict.fold
+) TEST: dict.remove inside dict.fold with filtered key verification
 ) dict.remove uses dict.put internally (to rebuild), so this tests deep nesting
-) EXPECT_AL: [2]
+) EXPECT_AL: [2, True, False, True]
 >dict.new !to_filter
 1 (keep1) to_filter >dict.put !to_filter
 2 (remove) to_filter >dict.put !to_filter
@@ -125,17 +122,16 @@ outer_dict >dict.size
 
 filtered >dict.size
 
-) TEST: Filtered dict has correct keys
-) EXPECT_AL: [True, False, True]
+) Filtered dict has correct keys
 1 filtered >dict.has
 2 filtered >dict.has
 3 filtered >dict.has
 
 ) ==================== Stress Test: Many Nested Operations ====================
 
-) TEST: Build a dict of dicts via nested fold
+) TEST: Build a dict of dicts via nested fold with nested structure verification
 ) Outer fold iterates source, inner creates a small dict for each key
-) EXPECT_AL: [3]
+) EXPECT_AL: [3, True, 2]
 >dict.new !src
 1 100 src >dict.put !src
 2 200 src >dict.put !src
@@ -146,7 +142,7 @@ filtered >dict.size
   ) For each entry, create a small inner dict with two entries
   >dict.new !_.inner
   _.key _.val _.inner >dict.put !_.inner
-  _.key _.val 1 >+ _.inner >dict.put !_.inner
+  _.key 10 >* _.val 1 >+ _.inner >dict.put !_.inner
   ) Store inner dict with key in outer accumulator
   _.key _.inner _.acc >dict.put
 } >dict.new src >dict.fold
@@ -154,8 +150,6 @@ filtered >dict.size
 
 nested_result >dict.size
 
-) TEST: Verify nested structure is correct
-) EXPECT_AL: [True, 2]
+) Verify nested structure is correct
 1 nested_result >dict.has
 1 nested_result >dict.get >dict.size
-

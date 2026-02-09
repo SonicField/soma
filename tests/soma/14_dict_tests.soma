@@ -182,7 +182,7 @@ d2 >dict.size 1 >==
 2 (b) >rot >dict.put
 3 (c) >rot >dict.put
 !d
-{ >drop >drop 1 >+ } 0 d >dict.fold
+{ !_.acc !_.val !_.key _.acc 1 >+ } 0 d >dict.fold
 3 >==
 
 ) ==================== Mixed key types ====================

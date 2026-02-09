@@ -1,7 +1,13 @@
 ) ============================================================================
 ) Red-Black Tree Balance Tests
 ) Phase 3: Tests for balanced tree properties
+)
+) All tests combined into one block because rbtree.* helpers must be
+) defined in the same VM scope as the test assertions.
 ) ============================================================================
+
+) TEST: RB tree balance invariants hold for all dict sizes
+) EXPECT_AL: [True, True, True, True]
 
 ) ==================== Helper: RB Tree Validation ====================
 
@@ -202,24 +208,20 @@
 
 ) ==================== Balance Invariant Tests ====================
 
-) TEST: Empty dict is valid RB tree
-) EXPECT_AL: [True]
+) Empty dict is valid RB tree
 >dict.new >rbtree.validate
 
-) TEST: Single entry dict should be valid (root is black)
-) EXPECT_AL: [True]
+) Single entry dict should be valid (root is black)
 1 (one) >dict.new >dict.put >rbtree.validate
 
-) TEST: Multiple entries - still valid
-) EXPECT_AL: [True]
+) Multiple entries - still valid
 >dict.new !d
 1 (one) d >dict.put !d
 2 (two) d >dict.put !d
 3 (three) d >dict.put !d
 d >rbtree.validate
 
-) TEST: Sequential insert of 7 keys - tests rotations
-) EXPECT_AL: [True]
+) Sequential insert of 7 keys - tests rotations
 >dict.new !d2
 1 (a) d2 >dict.put !d2
 2 (b) d2 >dict.put !d2
@@ -229,4 +231,3 @@ d >rbtree.validate
 6 (f) d2 >dict.put !d2
 7 (g) d2 >dict.put !d2
 d2 >rbtree.validate
-
