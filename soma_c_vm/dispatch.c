@@ -103,13 +103,67 @@ static PyObject *do_read_value(PyObject *storage, PyObject *components,
         return value;
     }
 
-    /* Python method call for Register and any other storage type.
+    if (is_register && Py_IS_TYPE(storage, &RegisterType)) {
+        RegisterObject *reg = (RegisterObject *)storage;
+        if (validate_register_path(components) < 0) return NULL;
+
+        PyObject *cell = NULL;
+        int rc = register_get_cell(reg->root, components, &cell);
+        if (rc < 0) return NULL;
+
+        if (!cell) {
+            Py_ssize_t n = PyList_GET_SIZE(components);
+            PyObject *path_str;
+            if (n > 1) {
+                PyObject *slice = PyList_GetSlice(components, 1, n);
+                if (!slice) return NULL;
+                PyObject *dot = PyUnicode_FromString(".");
+                path_str = PyUnicode_Join(dot, slice);
+                Py_DECREF(dot);
+                Py_DECREF(slice);
+            } else {
+                path_str = PyUnicode_FromString("");
+            }
+            if (!path_str) return NULL;
+            PyObject *result = vm_error(
+                "Undefined Register path: '_.%U'\n"
+                "  Register paths must be written before reading.\n"
+                "  Did you forget: <value> !_.%U?",
+                path_str, path_str);
+            Py_DECREF(path_str);
+            return result;
+        }
+
+        PyObject *value;
+        if (Cell_Check(cell)) {
+            value = Cell_GET_VALUE(cell);
+            Py_INCREF(value);
+        } else {
+            value = PyObject_GetAttrString(cell, "value");
+        }
+        Py_DECREF(cell);
+        return value;
+    }
+
+    /* Python method call for any other storage type.
      * PyObject_CallMethod manages the method reference internally — no leak. */
     return PyObject_CallMethod(storage, "read_value", "O", components);
 }
 
-/* Helper: call storage.read_ref(components) via Python method. */
-static PyObject *do_read_ref(PyObject *storage, PyObject *components) {
+/* Helper: call storage.read_ref(components) via C fast path or Python method. */
+static PyObject *do_read_ref(PyObject *storage, PyObject *components,
+                              int is_register) {
+    if (is_register && Py_IS_TYPE(storage, &RegisterType)) {
+        RegisterObject *reg = (RegisterObject *)storage;
+        if (validate_register_path(components) < 0) return NULL;
+        PyObject *cell = register_get_or_create_cell(reg->root, components);
+        if (!cell) return NULL;
+        CellRefObject *ref = PyObject_GC_New(CellRefObject, &CellRefType);
+        if (!ref) { Py_DECREF(cell); return NULL; }
+        ref->cell_obj = cell;  /* steals reference */
+        PyObject_GC_Track((PyObject *)ref);
+        return (PyObject *)ref;
+    }
     return PyObject_CallMethod(storage, "read_ref", "O", components);
 }
 
@@ -179,7 +233,99 @@ static int do_store(PyObject *storage, PyObject *components,
         return 0;
     }
 
-    /* Python method call for Register writes and Store.write_ref */
+    /* Register.write_value C fast path */
+    if (is_register && !is_ref && Py_IS_TYPE(storage, &RegisterType)) {
+        RegisterObject *reg = (RegisterObject *)storage;
+        if (validate_register_path(components) < 0) return -1;
+        PyObject *cell = register_get_or_create_cell(reg->root, components);
+        if (!cell) return -1;
+
+        /* CellRef write-through (same pattern as Store) */
+        PyObject *current_value;
+        if (Cell_Check(cell)) {
+            current_value = Cell_GET_VALUE(cell);
+            Py_INCREF(current_value);
+        } else {
+            current_value = PyObject_GetAttrString(cell, "value");
+            if (!current_value) { Py_DECREF(cell); return -1; }
+        }
+
+        int cur_is_cellref = is_any_cellref(current_value);
+        if (cur_is_cellref < 0) { Py_DECREF(current_value); Py_DECREF(cell); return -1; }
+        int val_is_cellref = is_any_cellref(value);
+        if (val_is_cellref < 0) { Py_DECREF(current_value); Py_DECREF(cell); return -1; }
+
+        if (cur_is_cellref && !val_is_cellref) {
+            PyObject *target;
+            if (CellRef_Check(current_value)) {
+                target = CellRef_GET_CELL(current_value);
+            } else {
+                target = PyObject_GetAttrString(current_value, "cell");
+                if (!target) { Py_DECREF(current_value); Py_DECREF(cell); return -1; }
+                Py_DECREF(target);
+            }
+            if (Cell_Check(target)) {
+                Py_INCREF(value);
+                Cell_SET_VALUE(target, value);
+            } else {
+                if (PyObject_SetAttrString(target, "value", value) < 0) {
+                    Py_DECREF(current_value); Py_DECREF(cell); return -1;
+                }
+            }
+        } else {
+            if (Cell_Check(cell)) {
+                Py_INCREF(value);
+                Cell_SET_VALUE(cell, value);
+            } else {
+                if (PyObject_SetAttrString(cell, "value", value) < 0) {
+                    Py_DECREF(current_value); Py_DECREF(cell); return -1;
+                }
+            }
+        }
+        Py_DECREF(current_value);
+        Py_DECREF(cell);
+        return 0;
+    }
+
+    /* Register.write_ref C fast path */
+    if (is_register && is_ref && Py_IS_TYPE(storage, &RegisterType)) {
+        RegisterObject *reg = (RegisterObject *)storage;
+        if (validate_register_path(components) < 0) return -1;
+
+        int is_void = is_void_singleton(value);
+        if (is_void < 0) return -1;
+
+        if (is_void) {
+            int rc = register_delete_cell(reg->root, components);
+            return rc;
+        }
+
+        PyObject *cell = register_get_or_create_cell(reg->root, components);
+        if (!cell) return -1;
+
+        if (Cell_Check(cell)) {
+            Py_INCREF(value);
+            Cell_SET_VALUE(cell, value);
+        } else {
+            if (PyObject_SetAttrString(cell, "value", value) < 0) {
+                Py_DECREF(cell); return -1;
+            }
+        }
+
+        PyObject *children;
+        if (Cell_Check(cell)) {
+            children = Cell_GET_CHILDREN(cell);
+        } else {
+            children = PyObject_GetAttrString(cell, "children");
+            if (!children) { Py_DECREF(cell); return -1; }
+            Py_DECREF(children);
+        }
+        PyDict_Clear(children);
+        Py_DECREF(cell);
+        return 0;
+    }
+
+    /* Python method call for Store.write_ref and any other storage type */
     const char *method_name = is_ref ? "write_ref" : "write_value";
     PyObject *result = PyObject_CallMethod(storage, method_name,
                                             "OO", components, value);
@@ -228,7 +374,8 @@ int crunnode_dispatch(CRunNodeObject *node, PyObject *al,
 
     case RN_READ_REF: {
         PyObject *storage = node->data.read.is_register ? register_obj : store;
-        PyObject *ref = do_read_ref(storage, node->data.read.components);
+        PyObject *ref = do_read_ref(storage, node->data.read.components,
+                                    node->data.read.is_register);
         if (!ref) return -1;
         int rc = PyList_Append(al, ref);
         Py_DECREF(ref);
