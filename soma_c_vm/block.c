@@ -4,6 +4,7 @@
 #include "dispatch.h"
 #include "helpers.h"
 #include "cvmbase.h"
+#include "register.h"
 
 /* ==================== CBlock ==================== */
 
@@ -63,7 +64,7 @@ int CBlock_execute_internal(CBlockObject *block, PyObject *vm,
     Py_INCREF(saved_block);
 
     /* Create fresh Register for this block */
-    PyObject *new_register = PyObject_CallNoArgs((PyObject *)&RegisterType);
+    PyObject *new_register = Register_New();
     if (!new_register) {
         Py_DECREF(saved_register); Py_DECREF(saved_block);
         return -1;
