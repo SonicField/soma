@@ -7,6 +7,7 @@
 #include "block.h"
 #include "compile.h"
 #include "cvmbase.h"
+#include "cbuiltin.h"
 
 /* Module method table */
 static PyMethodDef soma_c_vm_methods[] = {
@@ -74,6 +75,12 @@ PyMODINIT_FUNC PyInit_soma_c_vm(void) {
 
     /* Initialise CCompiledProgram type */
     if (CCompiledProgram_Init(module) < 0) {
+        Py_DECREF(module);
+        return NULL;
+    }
+
+    /* Initialise CBuiltinBlock type */
+    if (CBuiltinBlock_Init(module) < 0) {
         Py_DECREF(module);
         return NULL;
     }

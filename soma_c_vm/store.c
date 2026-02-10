@@ -3,6 +3,7 @@
 #include "store.h"
 #include "cell.h"
 #include "helpers.h"
+#include "cbuiltin.h"
 
 /* ==================== Traversal Helpers ==================== */
 
@@ -650,6 +651,9 @@ static PyObject *Store_populate_builtins(StoreObject *self, PyObject *args) {
 
     #undef SET_BUILTIN
     #undef SET_VALUE
+
+    /* Replace ported builtins with C versions */
+    if (CBuiltinBlock_populate(self->root) < 0) goto error;
 
     Py_DECREF(builtin_block_cls);
     Py_DECREF(vm);
