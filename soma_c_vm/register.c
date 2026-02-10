@@ -19,7 +19,7 @@ static PyObject *get_underscore(void) {
 /* ==================== Path Validation ==================== */
 
 /* Validate Register path. Returns 0 on success, -1 with exception set. */
-static int validate_register_path(PyObject *components) {
+int validate_register_path(PyObject *components) {
     Py_ssize_t n = PyList_GET_SIZE(components);
     if (n == 0) {
         vm_error("Empty Register path not allowed");
@@ -158,7 +158,7 @@ static PyObject *resolve_register_root(PyObject *root_dict,
 /* Register-specific _get_cell that handles the _ root and CellRef at root.
  * Returns new reference to cell, or sets *out = NULL if not found.
  * Returns 0 on success, -1 on error. */
-static int register_get_cell(PyObject *root_dict, PyObject *components,
+int register_get_cell(PyObject *root_dict, PyObject *components,
                               PyObject **out) {
     Py_ssize_t n = PyList_GET_SIZE(components);
     if (n == 0) {
@@ -293,7 +293,7 @@ static int register_get_cell(PyObject *root_dict, PyObject *components,
 
 /* ==================== Register _get_or_create_cell ==================== */
 
-static PyObject *register_get_or_create_cell(PyObject *root_dict,
+PyObject *register_get_or_create_cell(PyObject *root_dict,
                                               PyObject *components) {
     Py_ssize_t n = PyList_GET_SIZE(components);
     if (n == 0) {
@@ -435,7 +435,7 @@ static PyObject *register_get_or_create_cell(PyObject *root_dict,
 
 /* ==================== Register _delete_cell ==================== */
 
-static int register_delete_cell(PyObject *root_dict, PyObject *components) {
+int register_delete_cell(PyObject *root_dict, PyObject *components) {
     Py_ssize_t n = PyList_GET_SIZE(components);
     if (n == 0) return 0;
 
