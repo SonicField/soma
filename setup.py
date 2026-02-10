@@ -31,6 +31,7 @@ soma_c_vm_ext = Extension(
         "soma_c_vm/dispatch.c",
         "soma_c_vm/compile.c",
         "soma_c_vm/cvmbase.c",
+        "soma_c_vm/cbuiltin.c",
     ],
     include_dirs=["soma_c_vm", RIGHT_FOOT_DIR],
     extra_compile_args=["-O3", "-Wall", "-Wextra"],

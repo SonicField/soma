@@ -7,6 +7,7 @@
 #include "register.h"
 #include "helpers.h"
 #include "isinstance_cache.h"
+#include "cbuiltin.h"
 
 /* Cached class references for isinstance checks in EXEC dispatch. */
 static PyObject *cached_block_class = NULL;
@@ -395,6 +396,14 @@ int crunnode_dispatch(CRunNodeObject *node, PyObject *al,
         /* Fast path: CBlock */
         if (CBlock_Check(thing)) {
             rc = CBlock_execute_internal((CBlockObject *)thing, vm, al, store);
+            Py_DECREF(thing);
+            return rc;
+        }
+
+        /* Fast path: CBuiltinBlock — direct C function pointer call */
+        if (CBuiltinBlock_Check(thing)) {
+            CBuiltinBlockObject *bb = (CBuiltinBlockObject *)thing;
+            rc = bb->fn(al, vm);
             Py_DECREF(thing);
             return rc;
         }
