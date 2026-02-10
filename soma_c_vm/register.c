@@ -5,6 +5,17 @@
 #include "store.h"
 #include "helpers.h"
 
+/* Interned "_" string — reused across all Register operations. */
+static PyObject *str_underscore = NULL;
+
+static PyObject *get_underscore(void) {
+    if (!str_underscore) {
+        str_underscore = PyUnicode_InternFromString("_");
+    }
+    Py_XINCREF(str_underscore);
+    return str_underscore;
+}
+
 /* ==================== Path Validation ==================== */
 
 /* Validate Register path. Returns 0 on success, -1 with exception set. */
@@ -50,7 +61,7 @@ static int validate_register_path(PyObject *components) {
 static PyObject *resolve_register_root(PyObject *root_dict,
                                         int auto_vivify,
                                         int *found_root) {
-    PyObject *underscore = PyUnicode_FromString("_");
+    PyObject *underscore = get_underscore();
     if (!underscore) return NULL;
 
     int contains = PyDict_Contains(root_dict, underscore);
@@ -155,7 +166,7 @@ static int register_get_cell(PyObject *root_dict, PyObject *components,
         return 0;
     }
 
-    PyObject *underscore = PyUnicode_FromString("_");
+    PyObject *underscore = get_underscore();
     if (!underscore) return -1;
 
     /* Accessing "_" itself */
@@ -290,7 +301,7 @@ static PyObject *register_get_or_create_cell(PyObject *root_dict,
         return NULL;
     }
 
-    PyObject *underscore = PyUnicode_FromString("_");
+    PyObject *underscore = get_underscore();
     if (!underscore) return NULL;
 
     /* Accessing "_" itself */
@@ -428,7 +439,7 @@ static int register_delete_cell(PyObject *root_dict, PyObject *components) {
     Py_ssize_t n = PyList_GET_SIZE(components);
     if (n == 0) return 0;
 
-    PyObject *underscore = PyUnicode_FromString("_");
+    PyObject *underscore = get_underscore();
     if (!underscore) return -1;
 
     if (n == 1) {
