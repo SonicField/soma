@@ -40,6 +40,7 @@ from soma.vm import (
     NilSingleton,
     RuntimeError as VMRuntimeError,
     CompileError,
+    _PLAIN_BLOCK_TYPES,
 )
 
 # Parser provides AST nodes
@@ -244,11 +245,17 @@ class TestCompilation(unittest.TestCase):
         ast = parse("1 2 >+")
         compiled = compile_program(ast)
 
-        self.assertIsInstance(compiled, CompiledProgram)
-        self.assertEqual(len(compiled.run_nodes), 3)
-        self.assertIsInstance(compiled.run_nodes[0], RunNode)
-        self.assertIsInstance(compiled.run_nodes[1], RunNode)
-        self.assertIsInstance(compiled.run_nodes[2], RunNode)
+        # When C backend is active, compile_program returns CCompiledProgram
+        from soma.vm import _NATIVE_BACKEND
+        if _NATIVE_BACKEND == 'c':
+            from soma_c_vm import CCompiledProgram
+            self.assertIsInstance(compiled, CCompiledProgram)
+        else:
+            self.assertIsInstance(compiled, CompiledProgram)
+            self.assertEqual(len(compiled.run_nodes), 3)
+            self.assertIsInstance(compiled.run_nodes[0], RunNode)
+            self.assertIsInstance(compiled.run_nodes[1], RunNode)
+            self.assertIsInstance(compiled.run_nodes[2], RunNode)
 
 
 class TestVMExecution(unittest.TestCase):
@@ -282,7 +289,7 @@ class TestVMExecution(unittest.TestCase):
         compiled = compile_program(parse("{ 1 2 }"))
         compiled.execute(vm)
         self.assertEqual(len(vm.al), 1)
-        self.assertIsInstance(vm.al[0], Block)
+        self.assertIsInstance(vm.al[0], _PLAIN_BLOCK_TYPES)
 
     def test_multiple_values_on_al(self):
         """Test multiple values on AL (LIFO order)."""
@@ -446,7 +453,7 @@ class TestRegisterOperations(unittest.TestCase):
 
         # Get outer block
         outer_block = vm.al[0]
-        self.assertIsInstance(outer_block, Block)
+        self.assertIsInstance(outer_block, _PLAIN_BLOCK_TYPES)
 
         # Execute outer block - inner block should error trying to read undefined _.x
         vm.al = []
@@ -461,7 +468,7 @@ class TestRegisterOperations(unittest.TestCase):
         compiled.execute(vm)
 
         block = vm.al[0]
-        self.assertIsInstance(block, Block)
+        self.assertIsInstance(block, _PLAIN_BLOCK_TYPES)
 
         # Execute block
         vm.al = []
@@ -527,7 +534,7 @@ class TestBuiltins(unittest.TestCase):
         compiled.execute(vm)
 
         block = vm.al[0]
-        self.assertIsInstance(block, Block)
+        self.assertIsInstance(block, _PLAIN_BLOCK_TYPES)
 
         # Execute the block
         vm.al = []
@@ -764,7 +771,7 @@ class TestIntegration(unittest.TestCase):
 
         # Store should have square
         square_block = vm.store.read_value(["square"])
-        self.assertIsInstance(square_block, Block)
+        self.assertIsInstance(square_block, _PLAIN_BLOCK_TYPES)
 
     def test_register_operations(self):
         """Test 1 !_.x _.x."""
@@ -781,7 +788,7 @@ class TestIntegration(unittest.TestCase):
 
         # Outer block on AL
         outer = vm.al[0]
-        self.assertIsInstance(outer, Block)
+        self.assertIsInstance(outer, _PLAIN_BLOCK_TYPES)
 
         # Execute outer block
         vm.al = []
@@ -789,7 +796,7 @@ class TestIntegration(unittest.TestCase):
 
         # Inner block should be on AL
         inner = vm.al[0]
-        self.assertIsInstance(inner, Block)
+        self.assertIsInstance(inner, _PLAIN_BLOCK_TYPES)
 
         # Execute inner block
         vm.al = []

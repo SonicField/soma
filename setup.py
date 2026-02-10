@@ -13,9 +13,27 @@ soma_c_ext = Extension(
     extra_compile_args=["-O3", "-Wall", "-Wextra"],
 )
 
+soma_c_vm_ext = Extension(
+    "soma_c_vm",
+    sources=[
+        "soma_c_vm/module.c",
+        "soma_c_vm/helpers.c",
+        "soma_c_vm/cell.c",
+        "soma_c_vm/store.c",
+        "soma_c_vm/register.c",
+        "soma_c_vm/runnode.c",
+        "soma_c_vm/block.c",
+        "soma_c_vm/dispatch.c",
+        "soma_c_vm/compile.c",
+        "soma_c_vm/cvmbase.c",
+    ],
+    include_dirs=["soma_c_vm"],
+    extra_compile_args=["-O3", "-Wall", "-Wextra"],
+)
+
 setup(
     name="soma",
     version="0.1.0",
     description="SOMA language lexer and parser",
-    ext_modules=[soma_c_ext],
+    ext_modules=[soma_c_ext, soma_c_vm_ext],
 )

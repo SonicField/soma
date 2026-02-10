@@ -98,7 +98,7 @@ def repr_al(al):
             items.append(f'({item})')
         elif type_name in ['TrueSingleton', 'FalseSingleton', 'NilSingleton', 'VoidSingleton']:
             items.append(type_name.replace('Singleton', ''))
-        elif type_name == 'Block':
+        elif type_name in ('Block', 'CBlock'):
             items.append('Block')
         else:
             items.append(type_name)

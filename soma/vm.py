@@ -246,28 +246,59 @@ class Cell:
         self.children = {}
 
 
-# ==================== Rust Acceleration ====================
-# Conditionally import Rust implementations of Cell, CellRef, Store, Register.
-# If soma_rust is available, Cell and CellRef are replaced immediately.
-# Store and Register are replaced after the Python definitions below,
-# because the Rust Store needs _populate_builtins from Python scope.
-# Set SOMA_NO_RUST=1 to force pure Python (for benchmarking).
+# ==================== Native Acceleration ====================
+# Conditionally import native implementations of Cell, CellRef, Store, Register.
+# Backend selection via SOMA_BACKEND env var:
+#   python - pure Python (no native acceleration)
+#   rust   - Rust/PyO3 (default if soma_rust is available)
+#   c      - C extension
+# Legacy: SOMA_NO_RUST=1 is an alias for SOMA_BACKEND=python.
 import os as _os
-if _os.environ.get('SOMA_NO_RUST'):
-    _USE_RUST = False
+
+_BACKEND = _os.environ.get('SOMA_BACKEND', '').lower()
+if not _BACKEND and _os.environ.get('SOMA_NO_RUST'):
+    _BACKEND = 'python'
+
+_USE_NATIVE = False
+_NATIVE_BACKEND = None
+
+if _BACKEND == 'c':
+    try:
+        from soma_c_vm import (
+            Cell as _NativeCell,
+            CellRef as _NativeCellRef,
+            Store as _NativeStore,
+            Register as _NativeRegister,
+            CBlock as _CBlock,
+            CCompiledProgram as _CCompiledProgram,
+            c_compile_program as _c_compile_program,
+            CVMBase as _CVMBase,
+        )
+        Cell = _NativeCell
+        CellRef = _NativeCellRef
+        _USE_NATIVE = True
+        _NATIVE_BACKEND = 'c'
+    except ImportError:
+        pass
+elif _BACKEND == 'python':
+    pass  # Use pure Python
 else:
+    # Default: try Rust first, then fall back to Python
     try:
         from soma_rust import (
-            Cell as _RustCell,
-            CellRef as _RustCellRef,
-            Store as _RustStore,
-            Register as _RustRegister,
+            Cell as _NativeCell,
+            CellRef as _NativeCellRef,
+            Store as _NativeStore,
+            Register as _NativeRegister,
         )
-        Cell = _RustCell
-        CellRef = _RustCellRef
-        _USE_RUST = True
+        Cell = _NativeCell
+        CellRef = _NativeCellRef
+        _USE_NATIVE = True
+        _NATIVE_BACKEND = 'rust'
     except ImportError:
-        _USE_RUST = False
+        if _BACKEND == 'rust':
+            raise ImportError("SOMA_BACKEND=rust but soma_rust not available")
+
 
 
 class Store:
@@ -826,21 +857,45 @@ class Register:
             del current[final_component]
 
 
-# ==================== Rust Store/Register Activation ====================
-# Replace Python Store/Register with Rust-backed versions.
-# Rust Store has #[pyclass(subclass)] so BareStore(Store) still works in tests.
-if _USE_RUST:
+# ==================== Native Store/Register Activation ====================
+# Replace Python Store/Register with native-backed versions.
+# Native Store has subclass flag so BareStore(Store) still works in tests.
+if _USE_NATIVE:
     _PythonStore = Store
 
-    class Store(_RustStore):
-        """Global hierarchical Cell graph (Rust-backed)."""
+    class Store(_NativeStore):
+        """Global hierarchical Cell graph (native-backed)."""
 
         def __init__(self):
             """Initialise Store and populate builtins."""
             super().__init__()
             self._populate_builtins()
 
-    Register = _RustRegister
+    Register = _NativeRegister
+
+
+# ==================== VM Base Class ====================
+# When SOMA_BACKEND=c, VM inherits from CVMBase (C struct fields).
+# Otherwise, VM inherits from object (Python-only fields in __init__).
+if _NATIVE_BACKEND == 'c':
+    _VM_BASE = _CVMBase
+else:
+    _VM_BASE = object
+
+
+# ==================== Block Type Tuple ====================
+# Used for isinstance checks throughout the module.
+# When SOMA_BACKEND=c, CBlock is included alongside Block and BuiltinBlock.
+if _NATIVE_BACKEND == 'c':
+    _BLOCK_TYPES = (Block, BuiltinBlock, _CBlock)
+else:
+    _BLOCK_TYPES = (Block, BuiltinBlock)
+
+# Executable block types (Block + CBlock, but not BuiltinBlock)
+if _NATIVE_BACKEND == 'c':
+    _PLAIN_BLOCK_TYPES = (Block, _CBlock)
+else:
+    _PLAIN_BLOCK_TYPES = (Block,)
 
 
 # ==================== RunNode and Compilation ====================
@@ -894,28 +949,30 @@ def compile_program(program: Union[Program, dict]) -> CompiledProgram:
     node types and create execution functions. During execution, we
     just call these functions without any type checking.
 
+    When SOMA_BACKEND=c, uses the C compiler to produce CCompiledProgram
+    with CRunNode tree for C-level dispatch.
+
     Args:
         program: Parsed AST Program (either Program object or dict from parse())
 
     Returns:
-        CompiledProgram ready for execution
+        CompiledProgram (or CCompiledProgram) ready for execution
 
     Raises:
         CompileError: If compilation fails
     """
     # Handle dict input from parse()
     if isinstance(program, dict):
-        from soma.parser import Parser
-        from soma.lexer import lex
-
-        # If it's already a dict, we need to reconstruct the Program
-        # Actually, we need to work with the dict structure
         statements = [_dict_to_ast(stmt) for stmt in program["body"]]
-        run_nodes = [compile_node(stmt) for stmt in statements]
     else:
         # It's a Program object
-        run_nodes = [compile_node(stmt) for stmt in program.statements]
+        statements = list(program.statements)
 
+    # Use C compiler when available
+    if _NATIVE_BACKEND == 'c':
+        return _c_compile_program(statements)
+
+    run_nodes = [compile_node(stmt) for stmt in statements]
     return CompiledProgram(run_nodes)
 
 
@@ -1044,7 +1101,7 @@ def compile_node(node: Any) -> RunNode:
             thing = vm.al.pop()
 
             # Execute the thing (must be a Block or BuiltinBlock)
-            if isinstance(thing, (Block, BuiltinBlock)):
+            if isinstance(thing, _BLOCK_TYPES):
                 thing.execute(vm)
             elif isinstance(thing, (VoidSingleton, NilSingleton)):
                 # Void/Nil on AL treated as underflow (nothing to execute)
@@ -1090,7 +1147,7 @@ def compile_node(node: Any) -> RunNode:
 # ==================== Virtual Machine ====================
 
 
-class VM:
+class VM(_VM_BASE):
     """
     SOMA Virtual Machine.
 
@@ -1099,6 +1156,9 @@ class VM:
     - Store: Global hierarchical Cell graph
     - Register: Block-local hierarchical Cell graph (changes per block)
     - current_block: Currently executing block (None at top-level)
+
+    When SOMA_BACKEND=c, inherits from CVMBase which holds all 5 fields
+    as C struct members for direct access from C code.
     """
 
     def __init__(self, load_stdlib=True):
@@ -1108,11 +1168,18 @@ class VM:
         Args:
             load_stdlib: If True (default), automatically load stdlib.soma
         """
-        self.al: List[Thing] = []
-        self.store: Store = Store()
-        self.register: Register = Register()
-        self.current_block: Optional[Block] = None
-        self.loaded_extensions: set = set()
+        if _NATIVE_BACKEND == 'c':
+            # CVMBase.__init__ creates bare defaults (empty list, bare Store,
+            # bare Register, None, empty set). We then replace store with
+            # a builtin-populated Store.
+            super().__init__()
+            self.store = Store()
+        else:
+            self.al: List[Thing] = []
+            self.store: Store = Store()
+            self.register: Register = Register()
+            self.current_block: Optional[Block] = None
+            self.loaded_extensions: set = set()
 
         if load_stdlib:
             self._load_stdlib()
@@ -1304,19 +1371,19 @@ def builtin_chain(vm: VM):
 
     # If it's a Block, execute it and loop
     # The loop continues as long as the block leaves a block on AL
-    while isinstance(thing, (Block, BuiltinBlock)):
+    while isinstance(thing, _BLOCK_TYPES):
         # Execute the block
         thing.execute(vm)
 
         # Check if there's another block on AL to continue the chain
-        if len(vm.al) > 0 and isinstance(vm.al[-1], (Block, BuiltinBlock)):
+        if len(vm.al) > 0 and isinstance(vm.al[-1], _BLOCK_TYPES):
             thing = vm.al.pop()
         else:
             # No more blocks, stop chaining
             break
 
     # If the thing wasn't a block, just push it back (chain stops gracefully)
-    if not isinstance(thing, (Block, BuiltinBlock)):
+    if not isinstance(thing, _BLOCK_TYPES):
         vm.al.append(thing)
 
 
@@ -1535,7 +1602,7 @@ def builtin_debug_al_dump(vm: VM):
             items.append('Nil')
         elif isinstance(item, VoidSingleton):
             items.append('Void')
-        elif isinstance(item, Block):
+        elif isinstance(item, _PLAIN_BLOCK_TYPES):
             items.append('Block')
         elif isinstance(item, CellRef):
             items.append(f'CellRef({id(item.cell)})')
@@ -1573,7 +1640,7 @@ def builtin_debug_chain(vm: VM):
     MAX_ITERATIONS = 1000
 
     # If it's a Block, execute it and loop
-    while isinstance(thing, (Block, BuiltinBlock)):
+    while isinstance(thing, _BLOCK_TYPES):
         iteration += 1
         al_size_before = len(vm.al)
 
@@ -1595,7 +1662,7 @@ def builtin_debug_chain(vm: VM):
         print(f"  AL after: {al_size_after} items")
 
         # Check if there's another block on AL to continue the chain
-        if len(vm.al) > 0 and isinstance(vm.al[-1], (Block, BuiltinBlock)):
+        if len(vm.al) > 0 and isinstance(vm.al[-1], _BLOCK_TYPES):
             thing = vm.al.pop()
         else:
             # No more blocks, stop chaining
@@ -1603,7 +1670,7 @@ def builtin_debug_chain(vm: VM):
             break
 
     # If the thing wasn't a block, check if it's Nil
-    if not isinstance(thing, (Block, BuiltinBlock)):
+    if not isinstance(thing, _BLOCK_TYPES):
         if isinstance(thing, NilSingleton):
             print(f"\n[DEBUG CHAIN] → Nil encountered, stopping")
         else:
@@ -1733,7 +1800,7 @@ def builtin_debug_graph_dump(vm: VM):
             return str(val)
         elif isinstance(val, str):
             return f'({val})'
-        elif isinstance(val, Block):
+        elif isinstance(val, _PLAIN_BLOCK_TYPES):
             return "<Block>"
         elif isinstance(val, BuiltinBlock):
             return f"<Builtin:{val.name}>"
@@ -1820,7 +1887,7 @@ def builtin_debug_graph_draw(vm: VM):
             lines.append(f"{prefix}{connector}{val}")
         elif isinstance(val, str):
             lines.append(f"{prefix}{connector}({val})")
-        elif isinstance(val, Block):
+        elif isinstance(val, _PLAIN_BLOCK_TYPES):
             lines.append(f"{prefix}{connector}<Block>")
         elif isinstance(val, BuiltinBlock):
             lines.append(f"{prefix}{connector}<Builtin:{val.name}>")
@@ -1866,7 +1933,7 @@ def builtin_debug_graph_draw(vm: VM):
                         lines.append(f"{new_prefix}{child_connector}{key}: {child_val}")
                     elif isinstance(child_val, str):
                         lines.append(f"{new_prefix}{child_connector}{key}: ({child_val})")
-                    elif isinstance(child_val, Block):
+                    elif isinstance(child_val, _PLAIN_BLOCK_TYPES):
                         lines.append(f"{new_prefix}{child_connector}{key}: <Block>")
                     elif isinstance(child_val, BuiltinBlock):
                         lines.append(f"{new_prefix}{child_connector}{key}: <Builtin:{child_val.name}>")
@@ -2060,7 +2127,7 @@ def builtin_debug_type(vm: VM):
         type_name = "Str"
     elif isinstance(value, (TrueSingleton, FalseSingleton)):
         type_name = "Bool"
-    elif isinstance(value, Block):
+    elif isinstance(value, _PLAIN_BLOCK_TYPES):
         type_name = "Block"
     elif isinstance(value, BuiltinBlock):
         type_name = "BuiltinBlock"
