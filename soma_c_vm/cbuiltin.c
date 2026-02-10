@@ -288,7 +288,7 @@ static int c_builtin_divide(PyObject *al, PyObject *vm) {
         return -1;
     }
 
-    int is_zero = PyObject_RichCompareBool(b, _PyLong_GetZero(), Py_EQ);
+    int is_zero = PyLong_IsZero(b);
     if (is_zero == 1) {
         vm_error("Division by zero");
         Py_DECREF(a); Py_DECREF(b);
@@ -321,7 +321,7 @@ static int c_builtin_modulo(PyObject *al, PyObject *vm) {
         return -1;
     }
 
-    int is_zero = PyObject_RichCompareBool(b, _PyLong_GetZero(), Py_EQ);
+    int is_zero = PyLong_IsZero(b);
     if (is_zero == 1) {
         vm_error("Division by zero");
         Py_DECREF(a); Py_DECREF(b);
