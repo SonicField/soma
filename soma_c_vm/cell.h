@@ -24,9 +24,10 @@ typedef struct {
 extern PyTypeObject CellType;
 extern PyTypeObject CellRefType;
 
-/* Type check macros - pointer compare, no function call overhead */
-#define Cell_Check(op) PyObject_TypeCheck((op), &CellType)
-#define CellRef_Check(op) PyObject_TypeCheck((op), &CellRefType)
+/* Type check macros — exact type match (these types have no subclasses).
+ * Py_IS_TYPE compiles to a single pointer comparison. */
+#define Cell_Check(op) Py_IS_TYPE((op), &CellType)
+#define CellRef_Check(op) Py_IS_TYPE((op), &CellRefType)
 
 /* Initialisation functions (call during module init) */
 int Cell_Init(PyObject *module);

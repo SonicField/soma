@@ -4,6 +4,8 @@
 #include "cell.h"
 #include "helpers.h"
 #include "cvmbase.h"
+#include "block.h"
+#include "isinstance_cache.h"
 
 /* ==================== CBuiltinBlock Type ==================== */
 
@@ -95,6 +97,14 @@ static PyObject *cached_true_val = NULL;
 static PyObject *cached_false_val = NULL;
 static PyObject *cached_nil_val = NULL;
 
+/* Cached Python Block/BuiltinBlock classes for chain's isinstance fallback */
+static PyObject *cached_block_class = NULL;
+static PyObject *cached_builtin_block_class = NULL;
+
+/* Per-call-site inline caches for chain's isinstance checks */
+static _Thread_local RFIsInstanceIC _chain_block_ic = {0};
+static _Thread_local RFIsInstanceIC _chain_builtin_ic = {0};
+
 static int ensure_cached_singletons(void) {
     if (cached_nil_type) return 0;
     PyObject *vm_mod = PyImport_ImportModule("soma.vm");
@@ -106,11 +116,14 @@ static int ensure_cached_singletons(void) {
     cached_true_val = PyObject_GetAttrString(vm_mod, "True_");
     cached_false_val = PyObject_GetAttrString(vm_mod, "False_");
     cached_nil_val = PyObject_GetAttrString(vm_mod, "Nil");
+    cached_block_class = PyObject_GetAttrString(vm_mod, "Block");
+    cached_builtin_block_class = PyObject_GetAttrString(vm_mod, "BuiltinBlock");
 
     Py_DECREF(vm_mod);
 
     if (!cached_nil_type || !cached_void_type || !cached_false_type ||
-        !cached_true_val || !cached_false_val || !cached_nil_val) {
+        !cached_true_val || !cached_false_val || !cached_nil_val ||
+        !cached_block_class || !cached_builtin_block_class) {
         return -1;
     }
     return 0;
@@ -410,10 +423,88 @@ static int c_builtin_to_int(PyObject *al, PyObject *vm) {
     return rc;
 }
 
+/* ==================== Block Type Checking ==================== */
+
+/* Check if obj is any block type (CBlock, CBuiltinBlock, Python Block,
+ * Python BuiltinBlock).  Returns 1 if block, 0 if not, -1 on error. */
+static int is_any_block(PyObject *obj) {
+    if (CBlock_Check(obj) || CBuiltinBlock_Check(obj))
+        return 1;
+
+    int r = rf_isinstance(obj, (PyTypeObject *)cached_block_class,
+                          &_chain_block_ic);
+    if (r != 0) return r;  /* 1 or -1 */
+
+    return rf_isinstance(obj, (PyTypeObject *)cached_builtin_block_class,
+                         &_chain_builtin_ic);
+}
+
+/* Execute any block type.  Returns 0 on success, -1 on error. */
+static int execute_block(PyObject *thing, PyObject *al, PyObject *vm) {
+    if (CBlock_Check(thing)) {
+        PyObject *store = CVMBase_GET_STORE(vm);
+        return CBlock_execute_internal((CBlockObject *)thing, vm, al, store);
+    }
+    if (CBuiltinBlock_Check(thing)) {
+        return ((CBuiltinBlockObject *)thing)->fn(al, vm);
+    }
+    /* Python Block or BuiltinBlock — call execute via method dispatch */
+    PyObject *result = PyObject_CallMethod(thing, "execute", "O", vm);
+    if (!result) return -1;
+    Py_DECREF(result);
+    return 0;
+}
+
+/* ==================== builtin_block / builtin_chain ==================== */
+
+static int c_builtin_block(PyObject *al, PyObject *vm) {
+    PyObject *current_block = CVMBase_GET_CURRENT_BLOCK(vm);
+    if (current_block == Py_None || current_block == NULL) {
+        vm_error(">block called at top-level (no current block)");
+        return -1;
+    }
+    return PyList_Append(al, current_block);
+}
+
+static int c_builtin_chain(PyObject *al, PyObject *vm) {
+    if (ensure_cached_singletons() < 0) return -1;
+
+    PyObject *thing = al_pop(al);
+    if (!thing) return -1;
+
+    int is_block = is_any_block(thing);
+    if (is_block < 0) { Py_DECREF(thing); return -1; }
+
+    while (is_block) {
+        int rc = execute_block(thing, al, vm);
+        Py_DECREF(thing);
+        if (rc < 0) return -1;
+
+        /* Check if AL top is another block */
+        Py_ssize_t size = PyList_GET_SIZE(al);
+        if (size == 0) return 0;
+
+        PyObject *top = PyList_GET_ITEM(al, size - 1);
+        is_block = is_any_block(top);
+        if (is_block < 0) return -1;
+        if (!is_block) return 0;
+
+        thing = al_pop(al);
+        if (!thing) return -1;
+    }
+
+    /* Not a block — push back */
+    int rc = PyList_Append(al, thing);
+    Py_DECREF(thing);
+    return rc;
+}
+
 /* ==================== CBuiltinBlock_populate ==================== */
 
 int CBuiltinBlock_populate(PyObject *store_root) {
     struct { const char *name; CBuiltinFn fn; } builtins[] = {
+        {"block", c_builtin_block},
+        {"chain", c_builtin_chain},
         {"choose", c_builtin_choose},
         {"isNil", c_builtin_is_nil},
         {"isVoid", c_builtin_is_void},
