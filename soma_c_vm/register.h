@@ -12,6 +12,9 @@ typedef struct {
 
 extern PyTypeObject RegisterType;
 
+/* Direct factory — bypasses tp_call/tp_init. Returns new reference. */
+PyObject *Register_New(void);
+
 /* Initialisation (call during module init) */
 int Register_Init(PyObject *module);
 

@@ -885,6 +885,19 @@ PyTypeObject RegisterType = {
     .tp_getset = Register_getsetters,
 };
 
+/* Direct factory — bypasses tp_call -> tp_init protocol.
+ * Equivalent to RegisterType() but without the call overhead. */
+PyObject *Register_New(void) {
+    RegisterObject *self = (RegisterObject *)RegisterType.tp_alloc(&RegisterType, 0);
+    if (!self) return NULL;
+    self->root = PyDict_New();
+    if (!self->root) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return (PyObject *)self;
+}
+
 int Register_Init(PyObject *module) {
     if (PyType_Ready(&RegisterType) < 0)
         return -1;
