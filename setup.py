@@ -1,4 +1,9 @@
+import os
 from setuptools import setup, Extension
+
+# right-foot: inline caches for CPython slow paths (sibling project)
+RIGHT_FOOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "right-foot", "right_foot")
 
 soma_c_ext = Extension(
     "soma_c",
@@ -27,7 +32,7 @@ soma_c_vm_ext = Extension(
         "soma_c_vm/compile.c",
         "soma_c_vm/cvmbase.c",
     ],
-    include_dirs=["soma_c_vm"],
+    include_dirs=["soma_c_vm", RIGHT_FOOT_DIR],
     extra_compile_args=["-O3", "-Wall", "-Wextra"],
 )
 

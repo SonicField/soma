@@ -2,6 +2,7 @@
 #include <Python.h>
 #include <stdarg.h>
 #include "helpers.h"
+#include "isinstance_cache.h"
 
 /* Cached references to soma.vm objects */
 static PyObject *cached_void = NULL;
@@ -72,25 +73,28 @@ PyObject *vm_error(const char *fmt, ...) {
 }
 
 /* Check if obj is a VoidSingleton instance. Returns 1 if true, 0 if false,
- * -1 on error. */
+ * -1 on error. Uses MRO-identity-guarded inline cache. */
 int is_void_singleton(PyObject *obj) {
     PyObject *cls = get_void_class();
     if (!cls) return -1;
-    int result = PyObject_IsInstance(obj, cls);
+    static _Thread_local RFIsInstanceIC _void_ic = {0};
+    int result = rf_isinstance(obj, (PyTypeObject *)cls, &_void_ic);
     Py_DECREF(cls);
     return result;
 }
 
 /* Check if obj is a CellRef - either our C CellRef or the Python CellRef.
- * Returns 1 if true, 0 if false, -1 on error. */
+ * Returns 1 if true, 0 if false, -1 on error.
+ * Uses MRO-identity-guarded inline cache for the Python CellRef slow path. */
 int is_any_cellref(PyObject *obj) {
     /* Fast path: check our C type first (pointer compare) */
     if (CellRef_Check(obj)) return 1;
 
-    /* Slow path: check Python CellRef class */
+    /* Slow path: check Python CellRef class (inline-cached) */
     PyObject *cls = get_cellref_class();
     if (!cls) return -1;
-    int result = PyObject_IsInstance(obj, cls);
+    static _Thread_local RFIsInstanceIC _cellref_ic = {0};
+    int result = rf_isinstance(obj, (PyTypeObject *)cls, &_cellref_ic);
     Py_DECREF(cls);
     return result;
 }

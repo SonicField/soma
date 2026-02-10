@@ -6,12 +6,19 @@
 #include "store.h"
 #include "register.h"
 #include "helpers.h"
+#include "isinstance_cache.h"
 
 /* Cached class references for isinstance checks in EXEC dispatch. */
 static PyObject *cached_block_class = NULL;
 static PyObject *cached_builtin_block_class = NULL;
 static PyObject *cached_void_singleton_class = NULL;
 static PyObject *cached_nil_singleton_class = NULL;
+
+/* Per-call-site inline caches for isinstance checks (thread-local). */
+static _Thread_local RFIsInstanceIC _block_ic = {0};
+static _Thread_local RFIsInstanceIC _builtin_block_ic = {0};
+static _Thread_local RFIsInstanceIC _void_exec_ic = {0};
+static _Thread_local RFIsInstanceIC _nil_exec_ic = {0};
 
 /* Lazy-init the cached classes. Returns 0 on success, -1 on error. */
 static int ensure_cached_classes(void) {
@@ -251,8 +258,9 @@ int crunnode_dispatch(CRunNodeObject *node, PyObject *al,
             return -1;
         }
 
-        /* Check Block (Python) */
-        int is_block = PyObject_IsInstance(thing, cached_block_class);
+        /* Check Block (Python) — inline-cached isinstance */
+        int is_block = rf_isinstance(thing, (PyTypeObject *)cached_block_class,
+                                     &_block_ic);
         if (is_block < 0) { Py_DECREF(thing); return -1; }
         if (is_block) {
             PyObject *result = PyObject_CallMethod(thing, "execute", "O", vm);
@@ -262,8 +270,10 @@ int crunnode_dispatch(CRunNodeObject *node, PyObject *al,
             return 0;
         }
 
-        /* Check BuiltinBlock */
-        int is_builtin = PyObject_IsInstance(thing, cached_builtin_block_class);
+        /* Check BuiltinBlock — inline-cached isinstance */
+        int is_builtin = rf_isinstance(thing,
+                                       (PyTypeObject *)cached_builtin_block_class,
+                                       &_builtin_block_ic);
         if (is_builtin < 0) { Py_DECREF(thing); return -1; }
         if (is_builtin) {
             PyObject *result = PyObject_CallMethod(thing, "execute", "O", vm);
@@ -273,10 +283,15 @@ int crunnode_dispatch(CRunNodeObject *node, PyObject *al,
             return 0;
         }
 
-        /* Check VoidSingleton / NilSingleton — these are underflows */
-        int is_void = PyObject_IsInstance(thing, cached_void_singleton_class);
+        /* Check VoidSingleton / NilSingleton — these are underflows
+         * (inline-cached isinstance) */
+        int is_void = rf_isinstance(thing,
+                                    (PyTypeObject *)cached_void_singleton_class,
+                                    &_void_exec_ic);
         if (is_void < 0) { Py_DECREF(thing); return -1; }
-        int is_nil = PyObject_IsInstance(thing, cached_nil_singleton_class);
+        int is_nil = rf_isinstance(thing,
+                                   (PyTypeObject *)cached_nil_singleton_class,
+                                   &_nil_exec_ic);
         if (is_nil < 0) { Py_DECREF(thing); return -1; }
 
         if (is_void || is_nil) {
